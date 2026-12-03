@@ -566,5 +566,15 @@ $('logoutBtn').addEventListener('click', async () => {
   location.reload();
 });
 
-// Stay logged in across reloads of this tab.
-const saved
+  // Stay logged in across reloads of this tab.
+const savedUser = sessionStorage.getItem(SESSION_KEY);
+if (savedUser && hasAccount(savedUser)) {
+  startSession(savedUser).catch(err => {
+    sessionStorage.removeItem(SESSION_KEY);
+    $('loginError').textContent = 'Could not reconnect: ' + err.message;
+  });
+}
+</script>
+</body>
+</html>
+
