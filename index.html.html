@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Homebrew RPG Table</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root { --bg:#1b1d24; --panel:#262a34; --text:#e8e8ee; --muted:#9aa0ad; --hope:#4fc3f7; --fear:#ef5350; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  button { font:inherit; background:#3a4050; color:var(--text); border:none; border-radius:6px; padding:6px 10px; cursor:pointer; }
+  button:hover { background:#4a5165; }
+  button:disabled { opacity:.5; cursor:default; }
+  select, input { font:inherit; background:#1f2330; color:var(--text); border:1px solid #444b5c; border-radius:6px; padding:5px; }
+  .hidden { display:none !important; }
+  #login { max-width:320px; margin:12vh auto; background:var(--panel); padding:24px; border-radius:10px; }
+  #login h1 { font-size:1.3rem; margin-top:0; }
+  #login label { display:block; margin-top:12px; color:var(--muted); font-size:.9rem; }
+  #login input { width:100%; margin-top:4px; }
+  #login button { margin-top:16px; width:100%; }
+  .error { color:var(--fear); min-height:1.2em; font-size:.9rem; margin-top:8px; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; background:var(--panel); }
+  header h1 { margin:0; font-size:1.2rem; }
+  #layout { display:grid; grid-template-columns: 1fr 300px; gap:16px; padding:16px; }
+  @media (max-width: 760px) { #layout { grid-template-columns: 1fr; } }
+  .panel { background:var(--panel); border-radius:10px; padding:14px; }
+  #tokenBar { display:flex; flex-wrap:wrap; gap:16px; margin-bottom:12px; font-size:.95rem; }
+  #status { font-size:.8rem; color:var(--muted); margin-bottom:8px; min-height:1em; }
+  #status.is-error { color:var(--fear); }
+  .tok-hope { color:var(--hope); }
+  .tok-fear { color:var(--fear); }
+  #log { height:70vh; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
+  .entry { padding:6px 8px; background:#1f2330; border-radius:6px; font-size:.92rem; line-height:1.35; }
+  .entry .time { color:var(--muted); font-size:.78rem; margin-right:6px; }
+  .die-hope { color:var(--hope); }
+  .die-fear { color:var(--fear); }
+  .out-success { color:#66bb6a; }
+  .out-partial { color:#fdd835; }
+  .out-failure { color:#ff9800; }
+  .out-crit-success { color:var(--hope); }
+  .out-crit-failure { color:var(--fear); }
+  .sidebar-title { margin:0 0 4px; font-size:1.05rem; }
+  .section-title { font-size:.8rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:14px 0 8px; }
+  .small { font-size:.85rem; color:var(--muted); }
+  .sheet-line { font-size:.88rem; margin-bottom:4px; }
+  .stat-row { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
+  .stat-row .name { width:64px; text-transform:capitalize; }
+  .stat-row .val { width:24px; color:var(--muted); text-align:right; }
+  .stat-row select { width:64px; }
+  .btn-row { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .dice-stack { display:flex; flex-direction:column; gap:6px; align-items:stretch; width:140px; }
+</style>
+</head>
+<body>
+
+<div id="login">
+  <h1>Log in</h1>
+  <form id="loginForm">
+    <label>Username <input id="username" autocomplete="username" required></label>
+    <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" id="loginBtn">Log in</button>
+  </form>
+  <div class="error" id="loginError"></div>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <h1 id="whoami"></h1>
+    <button id="logoutBtn">Log out</button>
+  </header>
+  <div id="layout">
+    <main class="panel">
+      <div id="tokenBar"></div>
+      <div id="status"></div>
+      <div id="log"></div>
+    </main>
+    <aside class="panel" id="sidebar"></aside>
+  </div>
+</div>
+
+<script>
+// ---------- Supabase configuration ----------
+// Replace these two values with the Project URL and anon public key from
+// Supabase: Project Settings > API. The anon key is safe to place in the page;
+// it is not the service_role key.
+const SUPABASE_URL = 'https://ecyxsaaszudiwkmnlfne.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_3b3_lfdpI2mlNn41gTs1TA_cNbVFwCm';
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const SESSION_KEY = 'rpgTableUser';
+const LOG_LIMIT = 100;
+const STATS = ['heart', 'iron', 'edge', 'shadow', 'wits'];
+const CONDITIONS = ['scarred', 'weakened', 'shaky', 'confused', 'stunned'];
+const DICE = [4, 6, 8, 10, 12, 20];
+
+// Character files live in the characters folder next to this page.
+// index.json lists the character names, and each name has a matching <Name>.json file.
+const CHARACTER_DIR = 'characters/';
+
+// TEST ACCOUNTS. Plain-text logins for local testing only.
+// Browser-side login is not secure and must be replaced (for example with
+// Supabase Auth) before the site is hosted publicly.
+// For players, "char" is the character id: the file name in lowercase.
+const ACCOUNTS = {
+  gm:       { password: 'kayle',  role: 'gm' },
+  dipper:   { password: 'jason',  role: 'player', char: 'dipper' },
+  alistair: { password: 'briez',  role: 'player', char: 'alistair' },
+};
+
+// Filled from the JSON files when the session starts.
+let CHARACTERS = {};
+
+// Shared game state, kept in sync with Supabase.
+// state.log: last 100 entries, oldest first.
+// state.hope: { charId: number }, state.fear: number.
+let state = { log: [], hope: {}, fear: 0 };
+let currentUser = null;
+let channel = null;
+let reloadTimer = null;
+
+const $ = id => document.getElementById(id);
+
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'cls') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k in el) el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  children.forEach(c => el.append(c));
+  return el;
+}
+
+function hasAccount(u) { return Object.prototype.hasOwnProperty.call(ACCOUNTS, u); }
+function fmt(m) { return m > 0 ? '+' + m : String(m); }
+function rollDie(sides) { return Math.floor(Math.random() * sides) + 1; }
+function now() { return new Date().toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' }); }
+
+function setStatus(text, isError = false) {
+  const el = $('status');
+  el.textContent = text;
+  el.classList.toggle('is-error', isError);
+}
+
+// ---------- Character files ----------
+
+// Loads characters/index.json, then each character file it lists.
+async function loadCharacters() {
+  const indexRes = await fetch(CHARACTER_DIR + 'index.json', { cache: 'no-store' });
+  if (!indexRes.ok) throw new Error(`Could not load characters/index.json (HTTP ${indexRes.status}).`);
+  const files = await indexRes.json();
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new Error('characters/index.json must be a list of character names.');
+  }
+
+  const loaded = await Promise.all(files.map(async file => {
+    const res = await fetch(`${CHARACTER_DIR}${encodeURIComponent(file)}.json`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`Could not load ${file}.json (HTTP ${res.status}).`);
+    return normalizeCharacter(await res.json(), file);
+  }));
+
+  CHARACTERS = {};
+  for (const char of loaded) CHARACTERS[char.id] = char;
+}
+
+// Checks the fields the table uses and converts the file into the shape the page works with.
+function normalizeCharacter(data, file) {
+  const damageDie = parseInt(String(data.damage ?? '').replace(/^d/i, ''), 10);
+  if (!Number.isInteger(damageDie) || damageDie < 1) {
+    throw new Error(`${file}.json has an invalid damage value.`);
+  }
+  for (const stat of STATS) {
+    if (typeof data.stats?.[stat] !== 'number') {
+      throw new Error(`${file}.json is missing the ${stat} stat.`);
+    }
+  }
+  return {
+    id: file.toLowerCase(),
+    file,
+    name: data.name || file,
+    level: data.level ?? 1,
+    exp: data.exp ?? 0,
+    hope: typeof data.hope === 'number' ? data.hope : 1,
+    hold: data.hold ?? 0,
+    armor: data.armor ?? 0,
+    HPmax: data.HPmax ?? 0,
+    HPcurrent: data.HPcurrent ?? 0,
+    coins: data.coins ?? 0,
+    rations: data.rations ?? 0,
+    equipment: data.equipment ?? 0,
+    stats: { ...data.stats },
+    conditions: { ...(data.conditions || {}) },
+    damageDie
+  };
+}
+
+function activeConditions(char) {
+  return CONDITIONS
+    .filter(c => char.conditions[c])
+    .map(c => c[0].toUpperCase() + c.slice(1));
+}
+
+// Lines shown on the character sheet.
+function characterSummary(char) {
+  const conds = activeConditions(char);
+  return [
+    `Level ${char.level}  ·  Exp ${char.exp}`,
+    `HP ${char.HPcurrent} / ${char.HPmax}  ·  Armor ${char.armor}  ·  Hold ${char.hold}`,
+    `Coins ${char.coins}  ·  Rations ${char.rations}  ·  Equipment ${char.equipment}`,
+    `Conditions: ${conds.length ? conds.join(', ') : 'None'}`
+  ];
+}
+
+// ---------- Tokens ----------
+
+// Starting tokens: each character starts with the hope value from its file (usually 1);
+// the GM starts with 2 fear per character.
+function defaultTokens() {
+  const hope = {};
+  for (const id of Object.keys(CHARACTERS)) hope[id] = CHARACTERS[id].hope;
+  return { hope, fear: Object.keys(CHARACTERS).length * 2 };
+}
+
+function applyStateRow(row) {
+  const defaults = defaultTokens();
+  state.hope = {};
+  for (const id of Object.keys(CHARACTERS)) {
+    const v = row.hope && row.hope[id];
+    state.hope[id] = typeof v === 'number' ? v : defaults.hope[id];
+  }
+  state.fear = typeof row.fear === 'number' ? row.fear : defaults.fear;
+}
+
+// ---------- Database access ----------
+
+async function loadGame() {
+  const [stateRes, logRes] = await Promise.all([
+    sb.from('game_state').select('*').eq('id', 1).single(),
+    sb.from('log_entries').select('*').order('id', { ascending: false }).limit(LOG_LIMIT)
+  ]);
+  if (stateRes.error) throw stateRes.error;
+  if (logRes.error) throw logRes.error;
+  applyStateRow(stateRes.data);
+  state.log = logRes.data.reverse();
+}
+
+async function reloadLog() {
+  const { data, error } = await sb.from('log_entries')
+    .select('*').order('id', { ascending: false }).limit(LOG_LIMIT);
+  if (error) { setStatus('Could not refresh log: ' + error.message, true); return; }
+  state.log = data.reverse();
+  renderLog();
+}
+
+async function saveTokens() {
+  const { error } = await sb.from('game_state')
+    .update({ hope: state.hope, fear: state.fear })
+    .eq('id', 1);
+  if (error) setStatus('Could not save tokens: ' + error.message, true);
+}
+
+// Adds a row to the local list, skipping duplicates. The row is added both when
+// this screen inserts it and when the realtime event arrives.
+function addLogRow(row) {
+  if (state.log.some(e => e.id === row.id)) return;
+  state.log.push(row);
+  if (state.log.length > LOG_LIMIT) state.log = state.log.slice(-LOG_LIMIT);
+  renderLog();
+}
+
+// parts is a list of [text, cssClass] pairs. A blank class means plain text.
+async function addLog(who, parts) {
+  const { data, error } = await sb.from('log_entries')
+    .insert({ time: now(), who, parts })
+    .select()
+    .single();
+  if (error) { setStatus('Could not write to log: ' + error.message, true); return; }
+  addLogRow(data);
+  await trimLog();
+}
+
+// Keeps only the newest LOG_LIMIT rows in the database.
+async function trimLog() {
+  const { data } = await sb.from('log_entries')
+    .select('id').order('id', { ascending: false }).range(LOG_LIMIT, LOG_LIMIT);
+  if (data && data.length) {
+    await sb.from('log_entries').delete().lte('id', data[0].id);
+  }
+}
+
+function subscribeToTable() {
+  channel = sb.channel('rpg-table')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'log_entries' },
+      payload => addLogRow(payload.new))
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'log_entries' },
+      () => {
+        // Deletes arrive one row at a time, so batch them into one reload.
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(reloadLog, 150);
+      })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'game_state' },
+      payload => { applyStateRow(payload.new); renderTokens(); })
+    .subscribe(status => {
+      if (status === 'SUBSCRIBED') setStatus('Live: connected.');
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        setStatus('Connection problem. Reload the page to reconnect.', true);
+      }
+    });
+}
+
+// ---------- Rolls ----------
+
+async function rollStat(stat) {
+  const charId = currentUser.char;
+  const char = CHARACTERS[charId];
+  const mod = parseInt($('mod-' + stat).value, 10);
+  const target = char.stats[stat] + mod;
+
+  const hope = rollDie(12);
+  const fear = rollDie(12);
+  const hits = (target > hope ? 1 : 0) + (target > fear ? 1 : 0);
+
+  // The roll line is plain text. Only the outcome and the token gain get color.
+  const base = [
+    [`rolled ${stat} (target ${target}, modifier ${fmt(mod)}): hope ${hope}, fear ${fear} → `, '']
+  ];
+
+  // Doubles on the d12s are criticals. Criticals say nothing about tokens.
+  if (hope === fear) {
+    const crit = hits === 2
+      ? ['CRITICAL SUCCESS!!!', 'out-crit-success']
+      : ['CRITICAL FAILURE!!!', 'out-crit-failure'];
+    await addLog(char.name, [...base, crit]);
+    return;
+  }
+
+  const outcome = hits === 2 ? 'Success' : hits === 1 ? 'Partial Success' : 'Failure';
+  const outCls = hits === 2 ? 'out-success' : hits === 1 ? 'out-partial' : 'out-failure';
+
+  let gain;
+  if (hope > fear) {
+    state.hope[charId]++;
+    gain = [['+1 hope', 'die-hope'], [' token.', '']];
+  } else {
+    state.fear++;
+    gain = [['+1 fear', 'die-fear'], [' token to GM.', '']];
+  }
+  renderTokens();
+  await saveTokens();
+
+  await addLog(char.name, [...base, [outcome, outCls], ['. ', ''], ...gain]);
+}
+
+async function rollDamage(sides, who) {
+  const result = rollDie(sides);
+  await addLog(who, [[`rolled damage d${sides}: ${result}`, '']]);
+}
+
+// Player hope tokens. Using a token is logged. Manual +/- adjustments are not.
+async function useHope(charId) {
+  if (state.hope[charId] <= 0) return;
+  state.hope[charId]--;
+  renderTokens();
+  await saveTokens();
+  await addLog(CHARACTERS[charId].name, [[`used a hope token. Hope total: ${state.hope[charId]}`, '']]);
+}
+
+async function adjustHope(charId, delta) {
+  const next = Math.max(0, state.hope[charId] + delta);
+  if (next === state.hope[charId]) return;
+  state.hope[charId] = next;
+  renderTokens();
+  await saveTokens();
+}
+
+// GM fear tokens. Using a token is logged. Manual +/- adjustments are not.
+async function useFear() {
+  if (state.fear <= 0) return;
+  state.fear--;
+  renderTokens();
+  await saveTokens();
+  await addLog('GM', [[`GM used a fear token. Fear total: ${state.fear}`, '']]);
+}
+
+async function adjustFear(delta) {
+  const next = Math.max(0, state.fear + delta);
+  if (next === state.fear) return;
+  state.fear = next;
+  renderTokens();
+  await saveTokens();
+}
+
+async function newSession() {
+  if (!confirm('Start a new session? This clears the log and resets tokens to the starting amounts.')) return;
+  const defaults = defaultTokens();
+  state.hope = defaults.hope;
+  state.fear = defaults.fear;
+  state.log = [];
+  renderAll();
+
+  const { error: delErr } = await sb.from('log_entries').delete().gt('id', 0);
+  if (delErr) { setStatus('Could not clear log: ' + delErr.message, true); return; }
+  await saveTokens();
+  setStatus('New session started.');
+}
+
+// ---------- Rendering ----------
+
+function renderTokens() {
+  const bar = $('tokenBar');
+  bar.innerHTML = '';
+  bar.append(h('span', { cls: 'tok-fear', text: `Fear: ${state.fear}` }));
+  for (const id of Object.keys(CHARACTERS)) {
+    bar.append(h('span', { cls: 'tok-hope', text: `${CHARACTERS[id].name} hope: ${state.hope[id]}` }));
+  }
+}
+
+function renderLog() {
+  const box = $('log');
+  box.innerHTML = '';
+  for (const e of state.log) {
+    const children = [
+      h('span', { cls: 'time', text: e.time }),
+      h('strong', { text: e.who + ' ' }),
+      ...e.parts.map(([t, c]) => c ? h('span', { cls: c, text: t }) : document.createTextNode(t))
+    ];
+    box.append(h('div', { cls: 'entry' }, ...children));
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderAll() {
+  renderTokens();
+  renderLog();
+}
+
+function buildSidebar() {
+  const aside = $('sidebar');
+  aside.innerHTML = '';
+  if (currentUser.role === 'gm') buildGMSidebar(aside);
+  else buildPlayerSidebar(aside);
+}
+
+function buildPlayerSidebar(aside) {
+  const charId = currentUser.char;
+  const char = CHARACTERS[charId];
+
+  aside.append(h('h2', { cls: 'sidebar-title', text: char.name }));
+
+  aside.append(h('div', { cls: 'section-title', text: 'Character' }));
+  for (const line of characterSummary(char)) {
+    aside.append(h('div', { cls: 'sheet-line', text: line }));
+  }
+
+  aside.append(h('div', { cls: 'section-title', text: 'Stats' }));
+  aside.append(h('div', { cls: 'small', text: 'Pick the modifier the GM gave you, then click Roll it.' }));
+  for (const stat of STATS) {
+    const select = h('select', { id: 'mod-' + stat });
+    for (let m = 5; m >= -5; m--) {
+      select.append(h('option', { value: String(m), text: fmt(m), selected: m === 0 }));
+    }
+    aside.append(h('div', { cls: 'stat-row' },
+      h('span', { cls: 'name', text: stat }),
+      h('span', { cls: 'val', text: String(char.stats[stat]) }),
+      select,
+      h('button', { text: 'Roll it', onclick: () => rollStat(stat) })));
+  }
+
+  aside.append(h('div', { cls: 'section-title', text: 'Damage' }));
+  aside.append(h('button', {
+    text: `Roll damage (d${char.damageDie})`,
+    onclick: () => rollDamage(char.damageDie, char.name)
+  }));
+
+  aside.append(h('div', { cls: 'section-title', text: 'Hope tokens' }));
+  aside.append(h('div', { cls: 'btn-row' },
+    h('button', { text: 'Use a hope token', onclick: () => useHope(charId) }),
+    h('button', { text: '+1', onclick: () => adjustHope(charId, +1) }),
+    h('button', { text: '-1', onclick: () => adjustHope(charId, -1) })));
+}
+
+function buildGMSidebar(aside) {
+  aside.append(h('h2', { cls: 'sidebar-title', text: 'GM controls' }));
+
+  aside.append(h('div', { cls: 'section-title', text: 'Party' }));
+  for (const char of Object.values(CHARACTERS)) {
+    aside.append(h('div', { cls: 'sheet-line', text: char.name }));
+    for (const line of characterSummary(char)) {
+      aside.append(h('div', { cls: 'small', text: line }));
+    }
+  }
+
+  aside.append(h('div', { cls: 'section-title', text: 'Fear tokens' }));
+  aside.append(h('div', { cls: 'btn-row' },
+    h('button', { text: 'Use a fear token', onclick: useFear }),
+    h('button', { text: '+1', onclick: () => adjustFear(+1) }),
+    h('button', { text: '-1', onclick: () => adjustFear(-1) })));
+
+  aside.append(h('div', { cls: 'section-title', text: 'Monster damage' }));
+  const stack = h('div', { cls: 'dice-stack' });
+  for (const sides of DICE) {
+    stack.append(h('button', { text: `d${sides}`, onclick: () => rollDamage(sides, 'GM') }));
+  }
+  aside.append(stack);
+
+  aside.append(h('div', { cls: 'section-title', text: 'Session' }));
+  aside.append(h('button', {
+    text: 'New session (clears log and tokens)',
+    onclick: newSession
+  }));
+}
+
+// ---------- Login and startup ----------
+
+async function startSession(username) {
+  if (SUPABASE_URL.includes('YOUR-PROJECT') || SUPABASE_ANON_KEY.includes('YOUR-ANON-KEY')) {
+    throw new Error('Set SUPABASE_URL and SUPABASE_ANON_KEY in the script first.');
+  }
+  const account = ACCOUNTS[username];
+
+  await loadCharacters();
+  if (account.role === 'player' && !CHARACTERS[account.char]) {
+    throw new Error(`No character file found for "${account.char}". Check characters/index.json.`);
+  }
+
+  await loadGame();
+  currentUser = { username, ...account };
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('whoami').textContent = currentUser.role === 'gm'
+    ? 'GM screen'
+    : CHARACTERS[currentUser.char].name;
+  buildSidebar();
+  renderAll();
+  setStatus('Connecting...');
+  subscribeToTable();
+}
+
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const u = $('username').value.trim().toLowerCase();
+  const p = $('password').value;
+  if (!hasAccount(u) || ACCOUNTS[u].password !== p) {
+    $('loginError').textContent = 'Wrong username or password.';
+    return;
+  }
+  $('loginError').textContent = '';
+  $('loginBtn').disabled = true;
+  try {
+    await startSession(u);
+    $('password').value = '';
+    sessionStorage.setItem(SESSION_KEY, u);
+  } catch (err) {
+    $('loginError').textContent = 'Could not connect to the table: ' + err.message;
+  } finally {
+    $('loginBtn').disabled = false;
+  }
+});
+
+$('logoutBtn').addEventListener('click', async () => {
+  sessionStorage.removeItem(SESSION_KEY);
+  if (channel) await sb.removeChannel(channel);
+  location.reload();
+});
+
+// Stay logged in across reloads of this tab.
+const saved
