@@ -515,29 +515,24 @@ function buildGMSidebar(aside) {
 
 // ---------- Login and startup ----------
 
-async function startSession(username) {
+async function startSession(username, password = null) {
   if (SUPABASE_URL.includes('YOUR-PROJECT') || SUPABASE_ANON_KEY.includes('YOUR-ANON-KEY')) {
     throw new Error('Set SUPABASE_URL and SUPABASE_ANON_KEY in the script first.');
   }
-  const account = ACCOUNTS[username];
 
-  await loadCharacters();
-  if (account.role === 'player' && !CHARACTERS[account.char]) {
-    throw new Error(`No character file found for "${account.char}". Check characters/index.json.`);
-  }
+  const char = await loadCharacters(username, password);
 
   await loadGame();
-  currentUser = { username, ...account };
+  currentUser = { username, role: 'player', char: char.id };
   $('login').classList.add('hidden');
   $('app').classList.remove('hidden');
-  $('whoami').textContent = currentUser.role === 'gm'
-    ? 'GM screen'
-    : CHARACTERS[currentUser.char].name;
+  $('whoami').textContent = char.name;
   buildSidebar();
   renderAll();
   setStatus('Connecting...');
   subscribeToTable();
 }
+
 
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
