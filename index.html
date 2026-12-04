@@ -22,7 +22,7 @@
   .error { color:var(--fear); min-height:1.2em; font-size:.9rem; margin-top:8px; }
   header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; background:var(--panel); }
   header h1 { margin:0; font-size:1.2rem; }
-  #layout { display:grid; grid-template-columns: 1fr 600px; gap:16px; padding:16px; }
+  #layout { display:grid; grid-template-columns: 1fr 300px; gap:16px; padding:16px; }
   @media (max-width: 760px) { #layout { grid-template-columns: 1fr; } }
   .panel { background:var(--panel); border-radius:10px; padding:14px; }
   #tokenBar { display:flex; flex-wrap:wrap; gap:16px; margin-bottom:12px; font-size:.95rem; }
@@ -43,7 +43,6 @@
   .sidebar-title { margin:0 0 4px; font-size:1.05rem; }
   .section-title { font-size:.8rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:14px 0 8px; }
   .small { font-size:.85rem; color:var(--muted); }
-  .sheet-line { font-size:.88rem; margin-bottom:4px; }
   .stat-row { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
   .stat-row .name { width:64px; text-transform:capitalize; }
   .stat-row .val { width:24px; color:var(--muted); text-align:right; }
@@ -92,25 +91,12 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const SESSION_KEY = 'rpgTableUser';
 const LOG_LIMIT = 100;
 const STATS = ['heart', 'iron', 'edge', 'shadow', 'wits'];
-const CONDITIONS = ['scarred', 'weakened', 'shaky', 'confused', 'stunned'];
 const DICE = [4, 6, 8, 10, 12, 20];
 
-// Character files live in the characters folder next to this page.
-// index.json lists the character names, and each name has a matching <Name>.json file.
-const CHARACTER_DIR = 'characters/';
-
-// TEST ACCOUNTS. Plain-text logins for local testing only.
+// Plain-text logins for local testing only.
 // Browser-side login is not secure and must be replaced (for example with
 // Supabase Auth) before the site is hosted publicly.
-// For players, "char" is the character id: the file name in lowercase.
-const ACCOUNTS = {
-  gm:       { password: 'kayle',  role: 'gm' },
-  dipper:   { password: 'jason',  role: 'player', char: 'dipper' },
-  alistair: { password: 'briez',  role: 'player', char: 'alistair' },
-};
-
-// Filled from the JSON files when the session starts.
-let CHARACTERS = {};
+const GM_PASSWORD = 'kayle';
 
 // Shared game state, kept in sync with Supabase.
 // state.log: last 100 entries, oldest first.
@@ -134,7 +120,6 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
-function hasAccount(u) { return Object.prototype.hasOwnProperty.call(ACCOUNTS, u); }
 function fmt(m) { return m > 0 ? '+' + m : String(m); }
 function rollDie(sides) { return Math.floor(Math.random() * sides) + 1; }
 function now() { return new Date().toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', second:'2-digit' }); }
@@ -145,93 +130,21 @@ function setStatus(text, isError = false) {
   el.classList.toggle('is-error', isError);
 }
 
-// ---------- Character files ----------
-
-// Loads the character file named after the username. If a password is given, it must match the one in the file.
-// Passing no password (null) skips the check, which is used when restoring a session that already logged in.
-async function loadCharacters(username, password = null) {
-  const file = String(username ?? '').trim();
-  if (!file) throw new Error('Enter a username.');
-
-  const res = await fetch(`${CHARACTER_DIR}${encodeURIComponent(file.toLowerCase())}.json`, { cache: 'no-store' });
-  if (!res.ok) throw new Error('No character found with that username.');
-  const data = await res.json();
-
-  if (password !== null && data.password !== password) {
-    throw new Error('Incorrect password.');
-  }
-
-  const char = normalizeCharacter(data, file);
-  CHARACTERS = { [char.id]: char };
-  return char;
-}
-
-// Checks the fields the table uses and converts the file into the shape the page works with.
-function normalizeCharacter(data, file) {
-  const damageDie = parseInt(String(data.damage ?? '').replace(/^d/i, ''), 10);
-  if (!Number.isInteger(damageDie) || damageDie < 1) {
-    throw new Error(`${file}.json has an invalid damage value.`);
-  }
-  for (const stat of STATS) {
-    if (typeof data.stats?.[stat] !== 'number') {
-      throw new Error(`${file}.json is missing the ${stat} stat.`);
-    }
-  }
-  return {
-    id: file.toLowerCase(),
-    file,
-    name: data.name || file,
-    level: data.level ?? 1,
-    exp: data.exp ?? 0,
-    hope: typeof data.hope === 'number' ? data.hope : 1,
-    hold: data.hold ?? 0,
-    armor: data.armor ?? 0,
-    HPmax: data.HPmax ?? 0,
-    HPcurrent: data.HPcurrent ?? 0,
-    coins: data.coins ?? 0,
-    rations: data.rations ?? 0,
-    equipment: data.equipment ?? 0,
-    stats: { ...data.stats },
-    conditions: { ...(data.conditions || {}) },
-    damageDie
-  };
-}
-
-function activeConditions(char) {
-  return CONDITIONS
-    .filter(c => char.conditions[c])
-    .map(c => c[0].toUpperCase() + c.slice(1));
-}
-
-// Lines shown on the character sheet.
-function characterSummary(char) {
-  const conds = activeConditions(char);
-  return [
-    `Level ${char.level}  ·  Exp ${char.exp}`,
-    `HP ${char.HPcurrent} / ${char.HPmax}  ·  Armor ${char.armor}  ·  Hold ${char.hold}`,
-    `Coins ${char.coins}  ·  Rations ${char.rations}  ·  Equipment ${char.equipment}`,
-    `Conditions: ${conds.length ? conds.join(', ') : 'None'}`
-  ];
-}
-
-// ---------- Tokens ----------
-
-// Starting tokens: each character starts with the hope value from its file (usually 1);
-// the GM starts with 2 fear per character.
+// Starting tokens for whoever is already in the saved hope list.
 function defaultTokens() {
   const hope = {};
-  for (const id of Object.keys(CHARACTERS)) hope[id] = CHARACTERS[id].hope;
-  return { hope, fear: Object.keys(CHARACTERS).length * 2 };
+  const ids = Object.keys(state.hope);
+  for (const id of ids) hope[id] = 1;
+  return { hope, fear: ids.length * 2 };
 }
 
 function applyStateRow(row) {
-  const defaults = defaultTokens();
   state.hope = {};
-  for (const id of Object.keys(CHARACTERS)) {
-    const v = row.hope && row.hope[id];
-    state.hope[id] = typeof v === 'number' ? v : defaults.hope[id];
+  const hope = row.hope && typeof row.hope === 'object' ? row.hope : {};
+  for (const id of Object.keys(hope)) {
+    if (typeof hope[id] === 'number') state.hope[id] = hope[id];
   }
-  state.fear = typeof row.fear === 'number' ? row.fear : defaults.fear;
+  state.fear = typeof row.fear === 'number' ? row.fear : Object.keys(state.hope).length * 2;
 }
 
 // ---------- Database access ----------
@@ -313,23 +226,15 @@ function subscribeToTable() {
 
 // ---------- Rolls ----------
 
-async function addExperience(charId) {
-  const char = CHARACTERS[charId];
-  char.exp = (char.exp ?? 0) + 1;
-  renderAll();
-  buildSidebar();
-  await saveCharacter(charId);
-}
-
 async function rollStat(stat) {
   const charId = currentUser.char;
-  const char = CHARACTERS[charId];
+  const char = currentUser.character;
   const mod = parseInt($('mod-' + stat).value, 10);
-  const target = char.stats[stat] + mod;
+  const target = Math.min(11, Math.max(1, char.stats[stat] + mod));
 
   const hope = rollDie(12);
   const fear = rollDie(12);
-  const hits = (target > hope ? 1 : 0) + (target > fear ? 1 : 0);
+  const hits = (target >= hope ? 1 : 0) + (target >= fear ? 1 : 0);
 
   // The roll line is plain text. Only the outcome and the token gain get color.
   const base = [
@@ -341,23 +246,12 @@ async function rollStat(stat) {
     const crit = hits === 2
       ? ['CRITICAL SUCCESS!!!', 'out-crit-success']
       : ['CRITICAL FAILURE!!!', 'out-crit-failure'];
-    const xpGain = [];
-    if (hits !== 2) {
-      await addExperience(charId);
-      xpGain.push([' +1 experience.', '']);
-    }
-    await addLog(char.name, [...base, crit, ...xpGain]);
+    await addLog(char.name, [...base, crit]);
     return;
   }
 
   const outcome = hits === 2 ? 'Success' : hits === 1 ? 'Partial Success' : 'Failure';
   const outCls = hits === 2 ? 'out-success' : hits === 1 ? 'out-partial' : 'out-failure';
-
-  const xpGain = [];
-  if (hits === 0) {
-    await addExperience(charId);
-    xpGain.push([' +1 experience.', '']);
-  }
 
   let gain;
   if (hope > fear) {
@@ -370,7 +264,7 @@ async function rollStat(stat) {
   renderTokens();
   await saveTokens();
 
-  await addLog(char.name, [...base, [outcome, outCls], ['. ', ''], ...gain, ...xpGain]);
+  await addLog(char.name, [...base, [outcome, outCls], ['. ', ''], ...gain]);
 }
 
 async function rollDamage(sides, who) {
@@ -378,13 +272,15 @@ async function rollDamage(sides, who) {
   await addLog(who, [[`rolled damage d${sides}: ${result}`, '']]);
 }
 
+// ---------- Tokens ----------
+
 // Player hope tokens. Using a token is logged. Manual +/- adjustments are not.
 async function useHope(charId) {
   if (state.hope[charId] <= 0) return;
   state.hope[charId]--;
   renderTokens();
   await saveTokens();
-  await addLog(CHARACTERS[charId].name, [[`used a hope token. Hope total: ${state.hope[charId]}`, '']]);
+  await addLog(currentUser.character.name, [[`used a hope token. Hope total: ${state.hope[charId]}`, '']]);
 }
 
 async function adjustHope(charId, delta) {
@@ -413,7 +309,7 @@ async function adjustFear(delta) {
 }
 
 async function newSession() {
-  if (!confirm('Start a new session? This clears the log and resets tokens to the starting amounts.')) return;
+  if (!confirm('Start a new session? This clears the log and resets tokens to the starting amounts (1 hope per player, 2 fear per player).')) return;
   const defaults = defaultTokens();
   state.hope = defaults.hope;
   state.fear = defaults.fear;
@@ -426,36 +322,14 @@ async function newSession() {
   setStatus('New session started.');
 }
 
-// ---------- Saving ----------
-
-// Saves one character's full data (experience, coins, rations, and so on) to Supabase.
-// The key used is the character's ID, which should match the username.
-async function saveCharacter(charId) {
-  const { error } = await sb
-    .from('characters')
-    .upsert({ username: charId, data: CHARACTERS[charId] });
-  if (error) console.error('Could not save character:', error);
-}
-
-// Loads a character's saved data from Supabase, if any exists, and applies it over the file data.
-async function loadSavedCharacter(charId) {
-  const { data, error } = await sb
-    .from('characters')
-    .select('data')
-    .eq('username', charId)
-    .maybeSingle();
-  if (error || !data) return;
-  CHARACTERS[charId] = { ...CHARACTERS[charId], ...data.data };
-}
-
 // ---------- Rendering ----------
 
 function renderTokens() {
   const bar = $('tokenBar');
   bar.innerHTML = '';
   bar.append(h('span', { cls: 'tok-fear', text: `Fear: ${state.fear}` }));
-  for (const id of Object.keys(CHARACTERS)) {
-    bar.append(h('span', { cls: 'tok-hope', text: `${CHARACTERS[id].name} hope: ${state.hope[id]}` }));
+  for (const id of Object.keys(state.hope)) {
+    bar.append(h('span', { cls: 'tok-hope', text: `${id} hope: ${state.hope[id]}` }));
   }
 }
 
@@ -487,23 +361,15 @@ function buildSidebar() {
 
 function buildPlayerSidebar(aside) {
   const charId = currentUser.char;
-  const char = CHARACTERS[charId];
+  const char = currentUser.character;
 
-  aside.append(h('h2', {
-    cls: 'sidebar-title',
-    text: `${char.name}, Level ${char.level}, Experience ${char.exp}`
-  }));
-
-  aside.append(h('div', { cls: 'section-title', text: 'Character' }));
-  for (const line of characterSummary(char).filter(l => !l.startsWith('Level'))) {
-    aside.append(h('div', { cls: 'sheet-line', text: line }));
-  }
+  aside.append(h('h2', { cls: 'sidebar-title', text: char.name }));
+  aside.append(h('div', { cls: 'small', text: 'Pick the modifier the GM gave you, then click Roll it.' }));
 
   aside.append(h('div', { cls: 'section-title', text: 'Stats' }));
-  aside.append(h('div', { cls: 'small', text: 'Pick the modifier the GM gave you, then click Roll it.' }));
   for (const stat of STATS) {
     const select = h('select', { id: 'mod-' + stat });
-    for (let m = 3; m >= -3; m--) {
+    for (let m = 5; m >= -5; m--) {
       select.append(h('option', { value: String(m), text: fmt(m), selected: m === 0 }));
     }
     aside.append(h('div', { cls: 'stat-row' },
@@ -529,17 +395,6 @@ function buildPlayerSidebar(aside) {
 function buildGMSidebar(aside) {
   aside.append(h('h2', { cls: 'sidebar-title', text: 'GM controls' }));
 
-  aside.append(h('div', { cls: 'section-title', text: 'Party' }));
-  for (const char of Object.values(CHARACTERS)) {
-    aside.append(h('div', {
-      cls: 'sheet-line',
-      text: `${char.name}, Level ${char.level}, Experience ${char.exp}`
-    }));
-    for (const line of characterSummary(char).filter(l => !l.startsWith('Level'))) {
-      aside.append(h('div', { cls: 'small', text: line }));
-    }
-  }
-
   aside.append(h('div', { cls: 'section-title', text: 'Fear tokens' }));
   aside.append(h('div', { cls: 'btn-row' },
     h('button', { text: 'Use a fear token', onclick: useFear }),
@@ -562,39 +417,62 @@ function buildGMSidebar(aside) {
 
 // ---------- Login and startup ----------
 
-async function startSession(username, password = null) {
+async function startSession(user) {
   if (SUPABASE_URL.includes('YOUR-PROJECT') || SUPABASE_ANON_KEY.includes('YOUR-ANON-KEY')) {
     throw new Error('Set SUPABASE_URL and SUPABASE_ANON_KEY in the script first.');
   }
-
-  const char = await loadCharacters(username, password);
-
   await loadGame();
-  currentUser = { username, role: 'player', char: char.id };
+  currentUser = user;
+  if (currentUser.role !== 'gm' && typeof state.hope[currentUser.char] !== 'number') {
+    state.hope[currentUser.char] = 1;
+    await saveTokens();
+  }
   $('login').classList.add('hidden');
   $('app').classList.remove('hidden');
-  $('whoami').textContent = char.name;
+  $('whoami').textContent = currentUser.role === 'gm'
+    ? 'GM screen'
+    : currentUser.character.name;
   buildSidebar();
   renderAll();
   setStatus('Connecting...');
   subscribeToTable();
 }
 
+async function login(username, password) {
+  if (username === 'gm') {
+    if (password !== GM_PASSWORD) {
+      $('loginError').textContent = 'Wrong username or password.';
+      return;
+    }
+    await startSession({ username: 'gm', role: 'gm' });
+    return;
+  }
+
+  const res = await fetch('characters/' + encodeURIComponent(username) + '.json', { cache: 'no-store' });
+  if (!res.ok) {
+    $('loginError').textContent = 'Wrong username or password.';
+    return;
+  }
+  const character = await res.json();
+  if (!character || character.password !== password) {
+    $('loginError').textContent = 'Wrong username or password.';
+    return;
+  }
+  await startSession({ username, role: 'player', char: username, character });
+}
 
 $('loginForm').addEventListener('submit', async e => {
   e.preventDefault();
   const u = $('username').value.trim().toLowerCase();
   const p = $('password').value;
-  if (!hasAccount(u) || ACCOUNTS[u].password !== p) {
-    $('loginError').textContent = 'Wrong username or password.';
-    return;
-  }
   $('loginError').textContent = '';
   $('loginBtn').disabled = true;
   try {
-    await startSession(u);
-    $('password').value = '';
-    sessionStorage.setItem(SESSION_KEY, u);
+    await login(u, p);
+    if (currentUser) {
+      $('password').value = '';
+      sessionStorage.setItem(SESSION_KEY, u);
+    }
   } catch (err) {
     $('loginError').textContent = 'Could not connect to the table: ' + err.message;
   } finally {
@@ -608,15 +486,27 @@ $('logoutBtn').addEventListener('click', async () => {
   location.reload();
 });
 
-  // Stay logged in across reloads of this tab.
+// Stay logged in across reloads of this tab.
 const savedUser = sessionStorage.getItem(SESSION_KEY);
-if (savedUser && hasAccount(savedUser)) {
-  startSession(savedUser).catch(err => {
+if (savedUser === 'gm') {
+  startSession({ username: 'gm', role: 'gm' }).catch(err => {
     sessionStorage.removeItem(SESSION_KEY);
-    $('loginError').textContent = 'Could not reconnect: ' + err.message;
+    $('login').classList.remove('hidden');
+    $('loginError').textContent = 'Could not connect to the table: ' + err.message;
   });
+} else if (savedUser) {
+  fetch('characters/' + encodeURIComponent(savedUser) + '.json', { cache: 'no-store' })
+    .then(res => {
+      if (!res.ok) throw new Error('Character file not found.');
+      return res.json();
+    })
+    .then(character => startSession({ username: savedUser, role: 'player', char: savedUser, character }))
+    .catch(err => {
+      sessionStorage.removeItem(SESSION_KEY);
+      $('login').classList.remove('hidden');
+      $('loginError').textContent = 'Could not connect to the table: ' + err.message;
+    });
 }
 </script>
 </body>
 </html>
-
