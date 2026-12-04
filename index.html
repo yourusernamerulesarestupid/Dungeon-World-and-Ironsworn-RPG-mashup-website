@@ -317,6 +317,7 @@ async function addExperience(charId) {
   const char = CHARACTERS[charId];
   char.exp = (char.exp ?? 0) + 1;
   renderAll();
+  buildSidebar();
   await saveTokens();
 }
 
@@ -393,6 +394,7 @@ async function adjustHope(charId, delta) {
   renderTokens();
   await saveTokens();
 }
+
 
 // GM fear tokens. Using a token is logged. Manual +/- adjustments are not.
 async function useFear() {
