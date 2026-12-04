@@ -313,6 +313,13 @@ function subscribeToTable() {
 
 // ---------- Rolls ----------
 
+async function addExperience(charId) {
+  const char = CHARACTERS[charId];
+  char.exp = (char.exp ?? 0) + 1;
+  renderAll();
+  await saveTokens();
+}
+
 async function rollStat(stat) {
   const charId = currentUser.char;
   const char = CHARACTERS[charId];
@@ -333,12 +340,23 @@ async function rollStat(stat) {
     const crit = hits === 2
       ? ['CRITICAL SUCCESS!!!', 'out-crit-success']
       : ['CRITICAL FAILURE!!!', 'out-crit-failure'];
-    await addLog(char.name, [...base, crit]);
+    const xpGain = [];
+    if (hits !== 2) {
+      await addExperience(charId);
+      xpGain.push([' +1 experience.', '']);
+    }
+    await addLog(char.name, [...base, crit, ...xpGain]);
     return;
   }
 
   const outcome = hits === 2 ? 'Success' : hits === 1 ? 'Partial Success' : 'Failure';
   const outCls = hits === 2 ? 'out-success' : hits === 1 ? 'out-partial' : 'out-failure';
+
+  const xpGain = [];
+  if (hits === 0) {
+    await addExperience(charId);
+    xpGain.push([' +1 experience.', '']);
+  }
 
   let gain;
   if (hope > fear) {
@@ -351,7 +369,7 @@ async function rollStat(stat) {
   renderTokens();
   await saveTokens();
 
-  await addLog(char.name, [...base, [outcome, outCls], ['. ', ''], ...gain]);
+  await addLog(char.name, [...base, [outcome, outCls], ['. ', ''], ...gain, ...xpGain]);
 }
 
 async function rollDamage(sides, who) {
