@@ -448,10 +448,14 @@ function buildPlayerSidebar(aside) {
   const charId = currentUser.char;
   const char = CHARACTERS[charId];
 
-  aside.append(h('h2', { cls: 'sidebar-title', text: char.name }));
+  aside.append(h('h2', {
+    cls: 'sidebar-title',
+    text: `${char.name}, Level ${char.level}, Experience ${char.exp}`
+  }));
 
   aside.append(h('div', { cls: 'section-title', text: 'Character' }));
-  for (const line of characterSummary(char)) {
+  // The level line is already shown in the title above, so skip it here.
+  for (const line of characterSummary(char).filter(l => !l.startsWith('Level'))) {
     aside.append(h('div', { cls: 'sheet-line', text: line }));
   }
 
@@ -487,8 +491,11 @@ function buildGMSidebar(aside) {
 
   aside.append(h('div', { cls: 'section-title', text: 'Party' }));
   for (const char of Object.values(CHARACTERS)) {
-    aside.append(h('div', { cls: 'sheet-line', text: char.name }));
-    for (const line of characterSummary(char)) {
+    aside.append(h('div', {
+      cls: 'sheet-line',
+      text: `${char.name}, Level ${char.level}, Experience ${char.exp}`
+    }));
+    for (const line of characterSummary(char).filter(l => !l.startsWith('Level'))) {
       aside.append(h('div', { cls: 'small', text: line }));
     }
   }
