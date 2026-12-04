@@ -1,0 +1,29 @@
+{
+  "password": "jason",
+  "name": "Dipper",
+  "level": 1,
+  "exp": 0,
+  "hope": 1,
+  "hold": 0,
+  "armor": 0,
+  "HPmax": 22,
+  "HPcurrent": 22,
+  "coins": 0,
+  "rations": 0,
+  "equipment": 0,
+  "stats": {
+    "heart": 6,
+    "iron": 7,
+    "edge": 5,
+    "shadow": 4,
+    "wits": 8
+  },
+  "conditions": {
+    "scarred": false,
+    "weakened": false,
+    "shaky": false,
+    "confused": false,
+    "stunned": false
+  },
+  "damage": "d8"
+}
