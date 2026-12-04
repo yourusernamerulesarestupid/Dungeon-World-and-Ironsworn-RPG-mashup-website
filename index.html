@@ -454,7 +454,6 @@ function buildPlayerSidebar(aside) {
   }));
 
   aside.append(h('div', { cls: 'section-title', text: 'Character' }));
-  // The level line is already shown in the title above, so skip it here.
   for (const line of characterSummary(char).filter(l => !l.startsWith('Level'))) {
     aside.append(h('div', { cls: 'sheet-line', text: line }));
   }
