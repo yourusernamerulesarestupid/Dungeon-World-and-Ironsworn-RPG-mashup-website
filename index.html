@@ -459,7 +459,7 @@ function buildPlayerSidebar(aside) {
   aside.append(h('div', { cls: 'small', text: 'Pick the modifier the GM gave you, then click Roll it.' }));
   for (const stat of STATS) {
     const select = h('select', { id: 'mod-' + stat });
-    for (let m = 5; m >= -5; m--) {
+    for (let m = 3; m >= -3; m--) {
       select.append(h('option', { value: String(m), text: fmt(m), selected: m === 0 }));
     }
     aside.append(h('div', { cls: 'stat-row' },
