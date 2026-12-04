@@ -426,6 +426,28 @@ async function newSession() {
   setStatus('New session started.');
 }
 
+// ---------- Saving ----------
+
+// Saves one character's full data (experience, coins, rations, and so on) to Supabase.
+// The key used is the character's ID, which should match the username.
+async function saveCharacter(charId) {
+  const { error } = await sb
+    .from('characters')
+    .upsert({ username: charId, data: CHARACTERS[charId] });
+  if (error) console.error('Could not save character:', error);
+}
+
+// Loads a character's saved data from Supabase, if any exists, and applies it over the file data.
+async function loadSavedCharacter(charId) {
+  const { data, error } = await sb
+    .from('characters')
+    .select('data')
+    .eq('username', charId)
+    .maybeSingle();
+  if (error || !data) return;
+  CHARACTERS[charId] = { ...CHARACTERS[charId], ...data.data };
+}
+
 // ---------- Rendering ----------
 
 function renderTokens() {
